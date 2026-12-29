@@ -1,0 +1,5 @@
+{:nodes [{:id "a" :label "load"}
+         {:id "b" :label "render"}
+         {:id "c" :label "display"}
+         {:id "d" :label "graph value"}]
+ :edges [["a" "b"] ["b" "c"] ["a" "d"]]}
