@@ -46,6 +46,24 @@ The command writes the drawing and its final newline to stdout. Invalid
 requests exit nonzero and report the error on stderr. Empty graphs print
 `(empty graph)`.
 
+## Browser renderer
+
+The `web/` package renders live Lain view snapshots using a local Vega bundle
+for charts and browser controls for topology, upstream trees, timelines, event
+streams, and recorded dependencies. The Lain program supplies the panels and
+row layout in `dashboard-layout`.
+
+```bash
+cd web/charts
+npm ci
+npm run build
+```
+
+Serve `web/live.html` as the page, `web/style.css` and `web/live.js` alongside
+it, and `web/charts/dist/vega.js` at the relative URL `vega.js`. Provide
+schema 1 JSON snapshots over Server-Sent Events at `live/events` relative to
+the page URL. Observatory's `serve-views` command provides these routes.
+
 ## Verification
 
 ```bash

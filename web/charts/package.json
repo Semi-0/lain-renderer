@@ -1,0 +1,14 @@
+{
+  "name": "lain-live-charts",
+  "private": true,
+  "scripts": {
+    "build": "esbuild vega.mjs --bundle --format=iife --minify --legal-comments=linked --outfile=dist/vega.js"
+  },
+  "dependencies": {
+    "vega": "5.33.0",
+    "vega-interpreter": "1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
