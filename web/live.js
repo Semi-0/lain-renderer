@@ -476,7 +476,8 @@
     const frames = observations.filter(({frame}) => frame.id === (pinned?.frame.id ?? snapshot.cell.id));
     const current = pinned || frames.at(-1) || {frame: snapshot.cell};
     follow.hidden = !pinned;
-    const selected = graph.selected ?? snapshot.cell.id;
+    const selected = graph.nodes.some(node => node?.id === current.frame.id)
+      ? current.frame.id : (graph.selected ?? snapshot.cell.id);
     for (const [kind, container] of panels) {
       switch (kind) {
         case "topology": container.replaceChildren(sectionGraph(graph, selected)); break;
