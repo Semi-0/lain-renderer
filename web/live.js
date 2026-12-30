@@ -130,15 +130,21 @@
   }
 
   const titles = {
-    chart: "Value chart", stream: "Time stream", timeline: "Block timeline",
-    dependency: "Recorded dependencies", topology: "Network topology", tree: "Upstream tree"
+    chart: "Value chart", stream: "Time stream", timeline: "Cell timeline",
+    dependency: "Recorded dependencies", topology: "Network topology", tree: "Upstream tree",
+    value: "Observed value"
   };
-  const defaultLayout = [["chart", "stream"], ["timeline", "dependency"], ["topology", "tree"]];
+  const defaultLayout = [["chart", "stream"], ["timeline", "dependency"], ["topology", "tree"], ["value"]];
   const panels = new Map();
   let snapshot, previousLayout, selectedSample, chart;
 
   const when = millis => Number.isFinite(millis) ? new Date(millis).toLocaleTimeString() : "—";
-  const tick = frame => frame["logical-time"] == null ? "Unknown tick" : "Tick " + frame["logical-time"];
+  const timelineTime = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3
+  });
+  const tick = frame => frame["logical-time"] == null
+    ? (frame["sample-id"] == null ? "Unknown tick" : "Sample " + frame["sample-id"])
+    : "Tick " + frame["logical-time"];
   const keyOf = (frame, i) => frame["sample-id"] ?? frame["logical-time"] ?? i;
 
   function layoutRows(requested) {
@@ -201,6 +207,61 @@
     }
   }
 
+  function renderTimeline(container, frames, current, lanes) {
+    const timeKey = frame => frame["observation-id"] ?? keyOf(frame, 0);
+    const latest = new Map(frames.map(({frame}) => [timeKey(frame), frame.observedAt]));
+    const columns = Array.from(latest).slice(-16);
+    const changed = new Map(frames.map(entry => [JSON.stringify([entry.frame.id, timeKey(entry.frame)]), entry]));
+    const previous = container.querySelector(".timeline-scroll");
+    const followEnd = !previous || previous.scrollWidth - previous.clientWidth - previous.scrollLeft < 12;
+    const focus = container.contains(document.activeElement) && document.activeElement.dataset.sampleId;
+    const scroller = element("div", undefined, "timeline-scroll");
+    scroller.tabIndex = 0;
+    scroller.setAttribute("aria-label", "Shared observation times");
+    const table = element("table", undefined, "cell-timeline");
+    table.createCaption().textContent = "Cells observed in the same snapshot share a column.";
+    const header = table.createTHead().insertRow();
+    const cellLabel = element("th", "Cell");
+    cellLabel.scope = "col";
+    header.append(cellLabel);
+    for (const [id, at] of columns) {
+      const heading = element("th", Number.isFinite(at) ? timelineTime.format(at) : "—");
+      heading.scope = "col";
+      heading.title = `Observation ${id}`;
+      header.append(heading);
+    }
+    const body = table.createTBody();
+    for (const lane of lanes) {
+      const row = body.insertRow();
+      row.dataset.cellId = lane.id;
+      const label = element("th", lane.label);
+      label.scope = "row";
+      row.append(label);
+      for (const [id] of columns) {
+        const item = row.insertCell();
+        const change = changed.get(JSON.stringify([lane.id, id]));
+        if (!change) {
+          item.textContent = "—";
+          continue;
+        }
+        const {key, frame} = change;
+        const value = Array.isArray(frame["value-tree"]?.entries) ? frame["value-tree"].kind : frame.value;
+        const button = element("button", undefined, "observation");
+        button.type = "button";
+        button.dataset.sampleId = String(key);
+        button.setAttribute("aria-pressed", String(key === current));
+        button.append(element("strong", tick(frame)), element("span", String(value)));
+        button.addEventListener("click", () => pin(key));
+        item.append(button);
+      }
+    }
+    scroller.append(table);
+    const snapshotLeft = previous?.scrollLeft ?? 0;
+    container.replaceChildren(scroller);
+    scroller.scrollLeft = followEnd ? scroller.scrollWidth : snapshotLeft;
+    if (focus) Array.from(scroller.querySelectorAll("button")).find(button => button.dataset.sampleId === focus)?.focus({preventScroll: true});
+  }
+
   function renderSupport(container, frame) {
     const cell = element("div", undefined, "support-cell");
     cell.append(element("strong", frame.label || frame.id), element("span", tick(frame) + " · " + frame.value));
@@ -217,6 +278,37 @@
       list.append(line);
     }
     container.replaceChildren(cell, list.childElementCount ? list : element("p", "Unknown support"));
+  }
+
+  function renderValue(container, frame) {
+    const collapsed = new Set(Array.from(container.querySelectorAll("details:not([open])"),
+      detail => detail.dataset.path));
+    function branch(node, path, key) {
+      if (!Array.isArray(node?.entries)) {
+        const row = element("div", undefined, "value-leaf");
+        if (key !== undefined) row.append(element("strong", key));
+        row.append(element("code", node?.text ?? frame.value));
+        if (node?.["logical-time"] != null) row.append(element("small", tick(node)));
+        const premises = [...new Set((node?.support || []).flatMap(record => record.premises || []))];
+        if (premises.length) row.append(element("small", premises.join(", ")));
+        return row;
+      }
+      const details = element("details");
+      details.dataset.path = JSON.stringify(path);
+      details.open = !collapsed.has(details.dataset.path);
+      const count = node.entries.length + (node.truncated ? "+" : "");
+      details.append(element("summary", `${key === undefined ? "" : key + " · "}${node.kind} (${count})`));
+      const list = element("ul");
+      for (const [index, entry] of node.entries.entries()) {
+        const item = element("li");
+        item.append(branch(entry.value, [...path, [entry.key, index]], entry.key));
+        list.append(item);
+      }
+      if (node.truncated) list.append(element("li", "Additional values omitted"));
+      details.append(list);
+      return details;
+    }
+    container.replaceChildren(branch(frame["value-tree"], []));
   }
 
   function renderTree(container, graph, selected) {
@@ -266,7 +358,7 @@
       {name: "y", type: "linear", domain: {data: "samples", field: "value"}, range: "height", zero: false, nice: true}
     ],
     axes: [
-      {orient: "bottom", scale: "x", title: "Logical tick", tickCount: 6, format: "d"},
+      {orient: "bottom", scale: "x", title: "Logical tick or sample", tickCount: 6, format: "d"},
       {orient: "left", scale: "y", title: "Change from first visible value", tickCount: 4, grid: true}
     ],
     marks: [
@@ -283,10 +375,22 @@
     ]
   };
 
+  function numericFields(node, path = [], fields = new Map()) {
+    if (Number.isFinite(node?.["numeric-value"])) {
+      fields.set(JSON.stringify(path), {label: path.join(" › ") || "Observed value",
+        value: node["numeric-value"], tick: node["logical-time"]});
+    }
+    for (const entry of node?.entries || []) numericFields(entry.value, [...path, entry.key], fields);
+    return fields;
+  }
+
   function chartController(container) {
+    const field = element("select");
+    const picker = element("label", "Numeric field ");
+    picker.append(field);
     const surface = element("div", undefined, "chart-surface");
     const caption = element("p", undefined, "chart-note");
-    container.replaceChildren(surface, caption);
+    container.replaceChildren(picker, surface, caption);
     if (!window.lainCharts) {
       caption.textContent = "The Vega chart bundle is unavailable.";
       return {update() {}, dispose() {}};
@@ -295,7 +399,22 @@
     view.addEventListener("click", (_, item) => {
       if (item?.datum?.key != null) pin(item.datum.key);
     });
-    let disposed = false, drawing = false, pending;
+    let disposed = false, drawing = false, pending, series = [], current, fieldsSignature;
+    picker.hidden = true;
+    function selectSeries() {
+      const selectedField = field.value;
+      const numeric = series.flatMap(sample => {
+        const entry = sample.fields.get(selectedField);
+        const observedTick = entry?.tick ?? sample.tick;
+        if (!entry || !Number.isFinite(observedTick)) return [];
+        return [{key: sample.key, tick: observedTick, value: entry.value,
+          label: `${sample.label} · ${entry.label}: ${entry.value}`, selected: sample.key === current}];
+      });
+      const firstValue = numeric[0]?.value;
+      pending = numeric.map(sample => ({...sample, value: sample.value - firstValue}));
+      void draw();
+    }
+    field.addEventListener("change", selectSeries);
     async function draw() {
       if (drawing || disposed || !pending) return;
       drawing = true;
@@ -318,15 +437,27 @@
       }
     }
     return {
-      update(frames, current) {
-        const numeric = frames.filter(({frame}) =>
-          Number.isFinite(frame["numeric-value"]) && Number.isFinite(frame["logical-time"]));
-        const firstValue = numeric[0]?.frame["numeric-value"];
-        pending = numeric.map(({frame, key}) => ({
-          key, tick: frame["logical-time"], value: frame["numeric-value"] - firstValue,
-          label: tick(frame) + " · " + frame.value, selected: key === current
-        }));
-        void draw();
+      update(frames, selected) {
+        current = selected;
+        const names = new Map();
+        series = frames.map(({frame, key}) => {
+          const fields = numericFields(frame["value-tree"] ?? frame);
+          for (const [id, {label}] of fields) names.set(id, label);
+          return {key, tick: frame["logical-time"] ?? frame["sample-id"], fields, label: tick(frame)};
+        });
+        const signature = JSON.stringify(Array.from(names));
+        if (signature !== fieldsSignature) {
+          const previous = field.value;
+          fieldsSignature = signature;
+          field.replaceChildren(...Array.from(names, ([id, label]) => {
+            const option = element("option", label);
+            option.value = id;
+            return option;
+          }));
+          if (names.has(previous)) field.value = previous;
+        }
+        picker.hidden = names.size <= 1;
+        selectSeries();
       },
       dispose() {
         disposed = true;
@@ -338,10 +469,11 @@
   function render() {
     arrange(snapshot.layout);
     const graph = snapshot.views.topology;
-    const frames = snapshot.views.timeline.filter(frame => frame?.id === snapshot.cell.id)
+    const observations = snapshot.views.timeline.filter(frame => typeof frame?.id === "string")
       .map((frame, i) => ({frame, key: keyOf(frame, i)}));
-    const pinned = frames.find(item => item.key === selectedSample);
+    const pinned = observations.find(item => item.key === selectedSample);
     if (!pinned) selectedSample = undefined;
+    const frames = observations.filter(({frame}) => frame.id === (pinned?.frame.id ?? snapshot.cell.id));
     const current = pinned || frames.at(-1) || {frame: snapshot.cell};
     follow.hidden = !pinned;
     const selected = graph.selected ?? snapshot.cell.id;
@@ -350,12 +482,14 @@
         case "topology": container.replaceChildren(sectionGraph(graph, selected)); break;
         case "tree": renderTree(container, graph, selected); break;
         case "dependency": renderSupport(container, current.frame); break;
+        case "value": renderValue(container, current.frame); break;
         case "chart":
           if (!chart) chart = chartController(container);
           chart.update(frames, current.key);
           break;
-        case "stream":
-        case "timeline": renderBlocks(container, frames, current.key, kind === "stream"); break;
+        case "stream": renderBlocks(container, frames, current.key, true); break;
+        case "timeline": renderTimeline(container, observations, current.key,
+          snapshot.views["timeline-lanes"] ?? [snapshot.cell]); break;
       }
     }
     progress.textContent = snapshot.cell.label + " · Revision " + snapshot.revision + " · " + when(snapshot.observedAt);

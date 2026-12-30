@@ -46,6 +46,17 @@ button:focus-visible { outline: 2px solid #197468; outline-offset: 2px; }
 .dependency-tree, .dependency-tree ul { margin: 4px 0; padding-left: 17px; }
 .dependency-tree { max-height: 260px; overflow: auto; }
 .dependency-tree ul { border-left: 1px solid var(--line); }
+[aria-labelledby="live-value"] .detail { max-height: 360px; overflow: auto; overflow-wrap: anywhere; }
+[aria-labelledby="live-value"] ul { list-style: none; margin: 3px 0; padding-left: 16px; border-left: 1px solid var(--line); }
+.value-leaf { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.timeline-scroll { overflow: auto; }
+.cell-timeline { border-spacing: 3px; text-align: left; width: max-content; min-width: 100%; }
+.cell-timeline caption { text-align: left; padding-bottom: 5px; font-size: 13px; color: var(--muted); }
+.cell-timeline td, .cell-timeline th { padding: 3px; }
+.cell-timeline thead th { font-size: 12px; color: var(--muted); font-weight: 500; }
+.cell-timeline tbody td { min-width: 96px; color: var(--muted); }
+.cell-timeline th:first-child { position: sticky; left: 0; background: var(--paper); min-width: 95px; z-index: 1; }
+.cell-timeline .observation { display: grid; max-width: 160px; }
 @media (max-width: 750px) {
   .live-row { flex-direction: column; }
   .panel { flex: 0 0 auto; }

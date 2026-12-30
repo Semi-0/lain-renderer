@@ -50,8 +50,9 @@ requests exit nonzero and report the error on stderr. Empty graphs print
 
 The `web/` package renders live Lain view snapshots using a local Vega bundle
 for charts and browser controls for topology, upstream trees, timelines, event
-streams, and recorded dependencies. The Lain program supplies the panels and
-row layout in `dashboard-layout`.
+streams, recorded dependencies, and expandable observed values. The Lain
+program supplies the panels and row layout in `dashboard-layout`. Numeric
+fields in an observed compound value are available to the chart.
 
 ```bash
 cd web/charts
